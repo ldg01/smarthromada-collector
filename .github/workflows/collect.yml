@@ -11,11 +11,21 @@
 name: Збирач
 
 on:
+  # Основний запуск — від воркера Cloudflare (cf/api-worker.ts → scheduled):
+  # cron Cloudflare спрацьовує точно, а розклад GitHub — «коли є місце»
+  # і пропускав ~5 із 6 запусків. Воркер передає перелік завдань у
+  # client_payload.jobs:
+  #   :05 щогодини — тривоги й розклад ботів (+ погода раз на 3 год);
+  #   :35 раз на 2 год — новини, місця, інтернет (окремою хвилею, щоб не
+  #   впиратися в ліміт 20 одночасних завдань).
+  repository_dispatch:
+    types: [collect]
+  # Тимчасово — старий розклад GitHub, доки не підключено запуск від воркера.
   schedule:
-    - cron: "5 * * * *"      # щогодини: тривоги, оповіщення й розклад ботів (усі громади)
-    - cron: "23 */2 * * *"   # раз на 2 год: новини, місця, інтернет (6 частин громад + GDELT)
-    - cron: "41 */3 * * *"   # раз на 3 год: знімок погоди
-    - cron: "55 4 * * 1"     # щопонеділка: «пульс», щоб GitHub не вимкнув розклад
+    - cron: "5 * * * *"
+    - cron: "23 */2 * * *"
+    - cron: "41 */3 * * *"
+    - cron: "55 4 * * 1"     # щопонеділка: «пульс», щоб GitHub не вимкнув репозиторій
   workflow_dispatch:
     inputs:
       job:
@@ -35,7 +45,16 @@ jobs:
       jobs: ${{ steps.p.outputs.jobs }}
     steps:
       - id: p
+        env:
+          JOBS: ${{ toJson(github.event.client_payload.jobs) }}
         run: |
+          if [ "${{ github.event_name }}" = "repository_dispatch" ]; then
+            # Лише масив назв завдань із дозволених символів — нічого іншого.
+            j=$(echo "$JOBS" | jq -c '[.[] | strings | select(test("^[a-z]+(:[0-9]+/[0-9]+)?$"))]')
+            [ "$j" = "[]" ] && { echo "Порожній перелік завдань"; exit 1; }
+            echo "jobs=$j" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           case "${{ github.event.schedule }}" in
             "5 * * * *")     echo 'jobs=["alerts","schedule:0/6","schedule:1/6","schedule:2/6","schedule:3/6","schedule:4/6","schedule:5/6"]' >> "$GITHUB_OUTPUT" ;;
             "23 */2 * * *")  echo 'jobs=["schedule:0/6","schedule:1/6","schedule:2/6","schedule:3/6","schedule:4/6","schedule:5/6","news","places","gdelt","raion:0/4","raion:1/4","raion:2/4","raion:3/4","oblast","inet:0/6","inet:1/6","inet:2/6","inet:3/6","inet:4/6","inet:5/6"]' >> "$GITHUB_OUTPUT" ;;
@@ -60,8 +79,8 @@ jobs:
       cancel-in-progress: false
     name: ${{ matrix.job }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
       - name: Збір і відправка
@@ -80,7 +99,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Пульс
         run: |
           date -u +"%Y-%m-%dT%H:%M:%SZ" > .last-alive
