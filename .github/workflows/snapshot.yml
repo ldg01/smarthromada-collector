@@ -1,0 +1,60 @@
+# Збережені дані сайту «Кабінет мешканця» готовими файлами: останні новини,
+# ціни на пальне, курс, свята. Сайт бере їх, коли його денний ліміт вичерпано.
+#
+# reserve.mjs збирається з приватного репозиторію сайту
+# (smart-hromada-cloudflare/archive-server/reserve-src.ts) і кладеться сюди.
+# Беремо лише відкриті дані сайту, ключів не потрібно.
+#
+# Файли лежать у гілці data одним записом: історія там не потрібна.
+
+name: Збережені дані
+
+on:
+  # Оновили сам скрипт — одразу перевіряємо його в роботі.
+  push:
+    branches: [main]
+    paths: ["reserve.mjs", ".github/workflows/snapshot.yml"]
+  # Основний запуск — від воркера Cloudflare раз на 3 години.
+  repository_dispatch:
+    types: [snapshot]
+  # Запасний: коли воркер мовчить (саме тоді ці файли й потрібні).
+  schedule:
+    - cron: "40 */3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: snapshot
+  cancel-in-progress: false
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Попередні файли
+        run: |
+          mkdir -p "$RUNNER_TEMP/data"
+          if git fetch --depth 1 origin data 2>/dev/null; then
+            git archive FETCH_HEAD | tar -x -C "$RUNNER_TEMP/data"
+          fi
+      - name: Зібрати свіжі
+        run: node reserve.mjs "$RUNNER_TEMP/data" public
+      - name: Покласти в гілку data
+        run: |
+          cd "$RUNNER_TEMP/data"
+          rm -rf .git
+          git init -q -b data
+          git config user.name "collector-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Збережені дані $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" data
+        env:
+          GH_TOKEN: ${{ github.token }}
