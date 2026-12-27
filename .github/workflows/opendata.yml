@@ -1,0 +1,44 @@
+# Великі відкриті набори (вакансії, лікарі, телепрограма) — на маленькі файли
+# для сайту. Результат — гілка opendata, завжди один коміт. Набір, що не
+# завантажився, лишається попереднім.
+
+name: Відкриті дані
+
+on:
+  push:
+    branches: [main]
+    paths: [opendata.mjs, .github/workflows/opendata.yml]
+  schedule:
+    - cron: "25 1,7,13,19 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: opendata
+  cancel-in-progress: false
+
+jobs:
+  opendata:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Попередні файли
+        run: |
+          git fetch --depth 1 origin opendata && mkdir -p out && git archive FETCH_HEAD | tar -x -C out || mkdir -p out
+      - name: Збір
+        run: node --max-old-space-size=3000 opendata.mjs out
+      - name: Публікація
+        run: |
+          cd out
+          git init -q -b opendata
+          git config user.name "collector-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Відкриті дані"
+          git push -q --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" opendata
