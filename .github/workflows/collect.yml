@@ -2,7 +2,7 @@
 #
 # Боти працюють тут, на комп'ютерах GitHub, а не на малому сервері сайту:
 # там вони забирали весь процесор і сайт лягав. Кожне завдання — окремий
-# паралельний запуск зі своїм часом; готові дописи йдуть на сервер одним
+# паралельний запуск зі своїм часом; готові дописи йдуть у Cloudflare одним
 # пакетом. Ключ сервера — лише в секреті ARCHIVE_TOKEN (у журналах не видно).
 #
 # collector.mjs збирається з приватного репозиторію сайту
@@ -82,7 +82,8 @@ jobs:
       - name: Збір і відправка
         env:
           ARCHIVE_TOKEN: ${{ secrets.ARCHIVE_TOKEN }}
-          SERVER: https://api.smarthromada.com
+          STORE: cloudflare
+          SITE: https://smarthromada.com
           JOB: ${{ matrix.job }}
           MAX_MINUTES: "14"
           INET_STEPS: "2000"
