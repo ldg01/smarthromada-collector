@@ -1,0 +1,33 @@
+# Одноразовий переїзд архіву стрічки в Cloudflare (move-archive.mjs).
+# Старий сервер лише читається; запустити можна повторно.
+
+name: Переїзд архіву
+
+on:
+  push:
+    branches: [main]
+    paths: [move-archive.mjs, .github/workflows/move-archive.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: move-archive
+  cancel-in-progress: false
+
+jobs:
+  move:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: df -h . | tail -1
+      - name: Переїзд
+        env:
+          ARCHIVE_TOKEN: ${{ secrets.ARCHIVE_TOKEN }}
+          WORK_DIR: ${{ github.workspace }}/move-data
+        run: node --max-old-space-size=10000 move-archive.mjs
