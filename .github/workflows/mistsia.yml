@@ -1,0 +1,52 @@
+# Місця довідника (аптеки, крамниці, школи) — на маленькі файли для сайту.
+# Раз на тиждень бере свіжу мапу України з Geofabrik (офіційна копія
+# OpenStreetMap для великих обсягів). Результат — гілка mistsia, завжди один
+# коміт. Не завантажилось чи вийшло підозріло мало — лишається попереднє.
+# Копія цього файла: archive-server/mistsia.yml у проєкті сайту.
+
+name: Місця довідника
+
+on:
+  push:
+    branches: [main]
+    paths: [mistsia.mjs, .github/workflows/mistsia.yml]
+  schedule:
+    - cron: "40 2 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mistsia
+  cancel-in-progress: false
+
+jobs:
+  mistsia:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Програма для мап
+        run: sudo apt-get update -q && sudo apt-get install -yq osmium-tool
+      - name: Мапа України
+        run: curl -fsSL --retry 4 --retry-delay 30 -o ukraine.osm.pbf https://download.geofabrik.de/europe/ukraine-latest.osm.pbf
+      - name: Відбір місць
+        run: |
+          node mistsia.mjs --filters > filters.txt
+          osmium tags-filter --no-progress -e filters.txt ukraine.osm.pbf -o places.osm.pbf
+          osmium export --no-progress -f geojsonseq -x print_record_separator=false --add-unique-id=type_id places.osm.pbf -o places.geojsonl
+      - name: Файли-клітинки
+        run: node --max-old-space-size=4000 mistsia.mjs places.geojsonl out
+      - name: Публікація
+        run: |
+          cd out
+          git init -q -b mistsia
+          git config user.name "collector-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Місця довідника"
+          git push -q --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" mistsia
